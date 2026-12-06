@@ -248,6 +248,20 @@ var dark = userOverride ?? DesktopAppearance.IsDark;
 var accent = DesktopAccent.For(darkChrome: dark) ?? myOwnDefaultAccent;
 ```
 
+## Credential store
+
+`ICredentialStore` (`Get`, `Set`, `null` removes) holds small secrets such as API keys outside an app's settings
+files. `WindowsCredentialStore(prefix)` uses the Windows Credential Manager (entry name `<prefix>/<key>`).
+`FileCredentialStore(folder)` is the fallback elsewhere: one owner-only (`0600`) file per secret in the folder you
+pass, so every app shares one non-Windows implementation. Windows apps prefer `WindowsCredentialStore`.
+
+```csharp
+ICredentialStore store = OperatingSystem.IsWindows()
+    ? new WindowsCredentialStore("MyApp")
+    : new FileCredentialStore(Path.Combine(appData, "Secrets"));
+store.Set(ICredentialStore.KeyFor("weather", "apiKey"), "s3cret");
+```
+
 ## Failure is never fatal
 
 Every path out of a failed hand-off returns `false` rather than throwing, and `TryClaim` returns

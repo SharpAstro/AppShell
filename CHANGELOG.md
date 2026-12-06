@@ -4,6 +4,20 @@ Release notes live here rather than beside the version number: the number is one
 `Directory.Build.props` and nothing reads prose from there. Newest first, one section per
 `MAJOR.MINOR`.
 
+## 1.8
+
+- **Credential store: `ICredentialStore`, `WindowsCredentialStore` and `FileCredentialStore`.** `ICredentialStore`
+  (`Get`, `Set` with `null` removing, and the `KeyFor` key convention) keeps small secrets out of an app's settings
+  files. `WindowsCredentialStore(prefix)` is the Windows Credential Manager backend (target `<prefix>/<key>`,
+  LibraryImport, AOT-clean, deleting a missing key succeeds). `FileCredentialStore(folder)` is the fallback for
+  platforms with no vault backend: one `.cred` file per secret, written to a temp file then renamed, `0600` off
+  Windows, folder created on first write. Moved from TianWen. Decision: `FileCredentialStore` takes the secrets
+  folder path instead of TianWen's `IExternal`, because its only use of `IExternal` was the folder and a safe file
+  name; a path argument frees it from TianWen and gives the Drawboard viewer and TianWen the same non-Windows
+  fallback. Its file names match TianWen's, so existing secret files carry over. TianWen switching over (passing
+  `external.CreateSubDirectoryInAppDataFolder("Secrets").FullName`, and prefix `"TianWen"`) is a follow-up there
+  (AppShell#12).
+
 ## 1.7
 
 - **`DesktopNotification`: OS toasts shown, replaced and withdrawn in process, managed and AOT-safe.** `Show`,
