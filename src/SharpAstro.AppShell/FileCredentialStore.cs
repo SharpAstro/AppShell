@@ -17,10 +17,21 @@ namespace SharpAstro.AppShell;
 /// The folder is created on first write.
 /// </para>
 /// </summary>
-public sealed class FileCredentialStore(string folder) : ICredentialStore
+public sealed class FileCredentialStore : ICredentialStore
 {
+    private readonly string folder;
+
+    /// <param name="folder">The folder holding one <c>.cred</c> file per secret; created on first write.</param>
+    /// <exception cref="ArgumentException">The folder is null or blank.</exception>
+    public FileCredentialStore(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        this.folder = folder;
+    }
+
     private readonly Lock _gate = new(); // serializes Get/Set against the per-key secret file; Set's write-to-temp-then-rename must not interleave with a concurrent read of the same key
 
+    /// <inheritdoc />
     public string? Get(string key)
     {
         lock (_gate)
@@ -36,6 +47,7 @@ public sealed class FileCredentialStore(string folder) : ICredentialStore
         }
     }
 
+    /// <inheritdoc />
     public void Set(string key, string? value)
     {
         lock (_gate)

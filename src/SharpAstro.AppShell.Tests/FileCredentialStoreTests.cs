@@ -11,6 +11,13 @@ public sealed class FileCredentialStoreTests : IDisposable
 
     public FileCredentialStoreTests() => _folder = Path.Combine(_root, "Secrets");
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_blank_folder_is_an_ArgumentException(string? folder)
+        => Should.Throw<ArgumentException>(() => new FileCredentialStore(folder!));
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

@@ -13,7 +13,7 @@ public class WindowsCredentialStoreTests
 {
     [Fact]
     public void TargetName_is_prefix_slash_key()
-        => WindowsCredentialStore.TargetName("TianWen", "openweathermap/apiKey").ShouldBe("TianWen/openweathermap/apiKey");
+        => CredentialTargets.TargetName("TianWen", "openweathermap/apiKey").ShouldBe("TianWen/openweathermap/apiKey");
 
     [Fact]
     public void KeyFor_joins_owner_and_setting() => ICredentialStore.KeyFor("owm", "apiKey").ShouldBe("owm/apiKey");
@@ -26,27 +26,18 @@ public class WindowsCredentialStoreTests
     [InlineData("App/")]
     public void A_bad_prefix_is_an_ArgumentException(string? prefix)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        Should.Throw<ArgumentException>(() => new WindowsCredentialStore(prefix!));
+        Should.Throw<ArgumentException>(() => CredentialTargets.ValidatePrefix(prefix));
     }
 
     [Fact]
     public void A_prefix_with_an_inner_slash_is_accepted()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        _ = new WindowsCredentialStore("Org/App");
+        Should.NotThrow(() => CredentialTargets.ValidatePrefix("Org/App"));
     }
 
     [Fact]
     [Trait("Category", "Integration")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void Set_then_Get_round_trips_and_null_removes()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -68,16 +59,18 @@ public class WindowsCredentialStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void Deleting_a_missing_key_succeeds()
     {
         if (!OperatingSystem.IsWindows()) return;
 
         var store = new WindowsCredentialStore(Guid.NewGuid().ToString("N"));
-        Should.NotThrow(() => store.Set("missing", null));
+        Record.Exception(() => store.Set("missing", null)).ShouldBeNull();
     }
 
     [Fact]
     [Trait("Category", "Integration")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void Set_overwrites_an_existing_value()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -97,12 +90,13 @@ public class WindowsCredentialStoreTests
 
     [Fact]
     [Trait("Category", "Integration")]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void A_blob_written_by_cmdkey_reads_back()
     {
         if (!OperatingSystem.IsWindows()) return;
 
         var prefix = Guid.NewGuid().ToString("N");
-        var target = WindowsCredentialStore.TargetName(prefix, "k");
+        var target = CredentialTargets.TargetName(prefix, "k");
         try
         {
             RunCmdkey($"/generic:{target} /user:x /pass:hunter2").ShouldBe(0);
