@@ -31,20 +31,14 @@ public sealed partial class WindowsCredentialStore : ICredentialStore
     /// <exception cref="ArgumentException">The prefix is null, blank, or starts or ends with <c>/</c>.</exception>
     public WindowsCredentialStore(string targetPrefix)
     {
-        if (string.IsNullOrWhiteSpace(targetPrefix) || targetPrefix[0] == '/' || targetPrefix[^1] == '/')
-        {
-            throw new ArgumentException("The target prefix must not be blank and must not start or end with '/'.", nameof(targetPrefix));
-        }
-
+        CredentialTargets.ValidatePrefix(targetPrefix);
         _targetPrefix = targetPrefix;
     }
-
-    internal static string TargetName(string prefix, string key) => $"{prefix}/{key}";
 
     /// <inheritdoc />
     public string? Get(string key)
     {
-        if (!CredRead(TargetName(_targetPrefix, key), CRED_TYPE_GENERIC, 0, out var credPtr))
+        if (!CredRead(CredentialTargets.TargetName(_targetPrefix, key), CRED_TYPE_GENERIC, 0, out var credPtr))
         {
             return null;
         }
@@ -68,9 +62,11 @@ public sealed partial class WindowsCredentialStore : ICredentialStore
     }
 
     /// <inheritdoc />
+    /// <exception cref="Win32Exception">The vault refused the write or delete, for example a value over the vault's
+    /// 2560-byte blob limit (about 1280 characters, stored as UTF-16).</exception>
     public void Set(string key, string? value)
     {
-        var target = TargetName(_targetPrefix, key);
+        var target = CredentialTargets.TargetName(_targetPrefix, key);
 
         if (value is null)
         {
