@@ -46,8 +46,10 @@ jobs:
       run: dotnet build -c $BUILD_CONF --no-restore -p:Version=${VERSION_PREFIX}${VERSION_REV}${VERSION_HASH} -p:FileVersion=${VERSION_PREFIX}.${VERSION_REV} -p:ContinuousIntegrationBuild=true
     # --no-build so the packable project is not rebuilt without -p:Version, which would pack a
     # second, stray X.Y.0 package into bin/Release for the glob below to upload and push.
+    # Category=Integration (the Credential Manager vault tests) writes the user's real vault, so it runs
+    # by hand or in the flight check, not here.
     - name: Test
-      run: dotnet test src/SharpAstro.AppShell.Tests -c $BUILD_CONF --no-build --logger "console;verbosity=detailed"
+      run: dotnet test src/SharpAstro.AppShell.Tests -c $BUILD_CONF --no-build --filter "Category!=Integration" --logger "console;verbosity=detailed"
     - name: Upload NuGet package
       uses: actions/upload-artifact@v7
       with:
