@@ -1,0 +1,136 @@
+using System.Runtime.InteropServices;
+using Shouldly;
+using Xunit;
+
+namespace SharpAstro.AppShell.Tests;
+
+/// <summary>The DesktopSettings core against fake sources and hand-built messages: no window, no registry, nothing waits.</summary>
+public class DesktopSettingsTests
+{
+    private sealed class Accent(byte first) : IAccentSource
+    {
+        public byte First = first;
+        public int Reads;
+        public (byte[]? Bytes, string? Reason) Read()
+        {
+            Reads++;
+            var b = new byte[32];
+            b[0] = First;
+            return (b, null);
+        }
+    }
+
+    private sealed class Mode(int value) : IAppModeSource
+    {
+        public int Value = value;
+        public int Reads;
+        public (object? Value, string? Reason) Read() { Reads++; return (Value, null); }
+    }
+
+    private sealed class Text(int percent) : ITextScaleSource
+    {
+        public int Percent = percent;
+        public int Reads;
+        public (object? Value, string? Reason) Read() { Reads++; return (Percent, null); }
+    }
+
+    private static (DesktopSettingsCore Core, Accent A, Mode M, Text T, List<DesktopSettingsChange> Raised) Make()
+    {
+        var a = new Accent(1);
+        var m = new Mode(1);
+        var t = new Text(100);
+        var core = new DesktopSettingsCore(a, m, t);
+        var raised = new List<DesktopSettingsChange>();
+        core.Changed += (_, e) => raised.Add(e.Changed);
+        return (core, a, m, t, raised);
+    }
+
+    private static DesktopSettingsChange Send(DesktopSettingsCore core, uint msg, string? lParam)
+    {
+        var p = lParam is null ? 0 : Marshal.StringToHGlobalUni(lParam);
+        try
+        {
+            return core.OnWindowMessage(msg, 0, p);
+        }
+        finally
+        {
+            if (p != 0) Marshal.FreeHGlobal(p);
+        }
+    }
+
+    [Fact]
+    public void Text_scale_message_rereads_and_raises_once()
+    {
+        var (core, a, m, t, raised) = Make();
+        t.Percent = 150;
+        Send(core, DesktopSettingsCore.WmSettingChange, "TextScaleFactor");
+        raised.ShouldBe([DesktopSettingsChange.TextScale]);
+        core.Current.Factor.ShouldBe(1.5f);
+        a.Reads.ShouldBe(1);
+        m.Reads.ShouldBe(1);
+        t.Reads.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Immersive_color_set_raises_mode()
+    {
+        var (core, _, m, _, raised) = Make();
+        m.Value = 0;
+        Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet");
+        raised.ShouldBe([DesktopSettingsChange.Mode]);
+        core.Current.Mode.ShouldBe(AppMode.Dark);
+    }
+
+    [Fact]
+    public void Immersive_color_set_raises_accent()
+    {
+        var (core, a, _, _, raised) = Make();
+        a.First = 9;
+        Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet");
+        raised.ShouldBe([DesktopSettingsChange.Accent]);
+        core.Current.Ramp!.Light3.R.ShouldBe((byte)9);
+    }
+
+    [Fact]
+    public void Immersive_color_set_raises_both_in_one_event()
+    {
+        var (core, a, m, _, raised) = Make();
+        a.First = 9;
+        m.Value = 0;
+        Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet");
+        raised.ShouldBe([DesktopSettingsChange.Accent | DesktopSettingsChange.Mode]);
+    }
+
+    [Fact]
+    public void Dwm_colorization_raises_accent_and_rereads_only_it()
+    {
+        var (core, a, m, t, raised) = Make();
+        a.First = 7;
+        core.OnWindowMessage(DesktopSettingsCore.WmDwmColorizationColorChanged, 0, 0);
+        raised.ShouldBe([DesktopSettingsChange.Accent]);
+        m.Reads.ShouldBe(1);
+        t.Reads.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Unchanged_reread_raises_nothing()
+    {
+        var (core, a, _, _, raised) = Make();
+        Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet").ShouldBe(DesktopSettingsChange.None);
+        Send(core, DesktopSettingsCore.WmSettingChange, "TextScaleFactor").ShouldBe(DesktopSettingsChange.None);
+        core.OnWindowMessage(DesktopSettingsCore.WmDwmColorizationColorChanged, 0, 0);
+        raised.ShouldBeEmpty();
+        a.Reads.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Unrelated_messages_read_nothing()
+    {
+        var (core, a, m, t, raised) = Make();
+        Send(core, DesktopSettingsCore.WmSettingChange, "Environment");
+        Send(core, DesktopSettingsCore.WmSettingChange, null);
+        Send(core, 0x0001, "ImmersiveColorSet");
+        raised.ShouldBeEmpty();
+        (a.Reads, m.Reads, t.Reads).ShouldBe((1, 1, 1));
+    }
+}

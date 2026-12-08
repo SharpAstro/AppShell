@@ -12,6 +12,15 @@ Release notes live here rather than beside the version number: the number is one
   own base font size. Decision: a value outside 100-225 (or of another type) is refused, not clamped: factor 1.0 and a
   reason naming the value. Off Windows nothing is thrown.
 
+- **`DesktopSettings`: follow desktop setting changes live.** An app's message loop feeds
+  `DesktopSettings.OnWindowMessage(msg, wParam, lParam)` (SDL3: `SDL_SetWindowsMessageHook`); it re-reads only the
+  affected settings, swaps one immutable snapshot and raises `DesktopSettings.Changed` once, with flags
+  `Accent`, `Mode`, `TextScale`, synchronously on the caller's thread, and never for a message that changed nothing.
+  `DesktopAccent`, `DesktopAppearance` and `DesktopTextScale` now return the latest snapshot (no lock on read), so
+  their values no longer wait for the next launch once the app feeds the seam. Handled: `WM_SETTINGCHANGE` with lParam
+  `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and `WM_DWMCOLORIZATIONCOLORCHANGED`
+  (accent). The `TextScaleFactor` lParam is from the Windows docs, not confirmed with a live window.
+
 ## 1.8
 
 - **Credential store: `ICredentialStore`, `WindowsCredentialStore` and `FileCredentialStore`.** `ICredentialStore`

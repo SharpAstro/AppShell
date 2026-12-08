@@ -260,6 +260,27 @@ DesktopTextScale.LogOnce(logger);
 var fontSize = baseFontSize * DesktopTextScale.Factor;
 ```
 
+### Following changes live
+
+The values above are read on first use. To follow Windows settings while the app runs, feed your message loop to
+`DesktopSettings` and react to `Changed`; the three classes then return the latest snapshot.
+
+```csharp
+// SDL3 on Windows: the hook receives the MSG; pass its message, wParam and lParam.
+unsafe void Hook(void* userdata, MSG* m) => DesktopSettings.OnWindowMessage(m->message, m->wParam, m->lParam);
+SDL_SetWindowsMessageHook(Hook, null);
+
+DesktopSettings.Changed += (_, e) =>
+{
+    if (e.Changed.HasFlag(DesktopSettingsChange.TextScale)) fontSize = baseFontSize * DesktopTextScale.Factor;
+    if ((e.Changed & (DesktopSettingsChange.Mode | DesktopSettingsChange.Accent)) != 0) Restyle();
+};
+```
+
+`Changed` is raised synchronously on the thread that fed the message, once per message that changed something.
+Handled: `WM_SETTINGCHANGE` with lParam `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and
+`WM_DWMCOLORIZATIONCOLORCHANGED` (accent).
+
 ## Credential store
 
 `ICredentialStore` (`Get`, `Set`, `null` removes) holds small secrets such as API keys outside an app's settings

@@ -124,35 +124,34 @@ internal static class AccentResolver
 
 /// <summary>
 /// The desktop's accent, opt-in: an app chooses its own accent and nothing here applies this by default. The ramp is
-/// read once, in the static initialiser, on first use and on whatever thread touches it first (touch it at startup,
-/// e.g. with <see cref="LogOnce(Action{string})"/>, so that is not the render thread), so a change made in Windows
-/// settings during the session shows at the next launch. <see cref="Ramp"/> is null where none is published and
+/// the latest <see cref="DesktopSettings"/> snapshot: read on first use (touch it at startup, e.g. with
+/// <see cref="LogOnce(Action{string})"/>, so that is not the render thread), and it follows changes made in Windows
+/// settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from SDL_SetWindowsMessageHook). <see cref="Ramp"/> is null where none is published and
 /// <see cref="Reason"/> says why. A colour is picked from the ramp, never lightened or darkened here.
 /// </summary>
 public static class DesktopAccent
 {
-    private static readonly (AccentRamp? Ramp, string? Reason) Resolved = AccentResolver.Resolve(new RegistryAccentSource());
-
     private static int _logged;
 
-    /// <summary>The desktop's accent ramp, read once on first use; null when none is published.</summary>
-    public static AccentRamp? Ramp => Resolved.Ramp;
+    /// <summary>The desktop's latest accent ramp; null when none is published.</summary>
+    public static AccentRamp? Ramp => DesktopSettings.Current.Ramp;
 
     /// <summary>Why there is no <see cref="Ramp"/>; null when there is one.</summary>
-    public static string? Reason => Resolved.Reason;
+    public static string? Reason => DesktopSettings.Current.AccentReason;
 
     /// <summary>The ramp's Light2 on dark chrome and Dark1 on light chrome; null when there is no ramp (see <see cref="Reason"/>).</summary>
     /// <param name="darkChrome">True when the window chrome is dark.</param>
-    public static AccentColor? For(bool darkChrome) => Resolved.Ramp?.Pick(darkChrome);
+    public static AccentColor? For(bool darkChrome) => DesktopSettings.Current.Ramp?.Pick(darkChrome);
 
     /// <summary>Says once, why there is no desktop accent; nothing when there is one.</summary>
     /// <param name="log">Where the line goes (an app's own log).</param>
     public static void LogOnce(Action<string> log)
     {
         LogSink.Require(log);
-        if (Resolved.Ramp is null && Interlocked.Exchange(ref _logged, 1) == 0)
+        var current = DesktopSettings.Current;
+        if (current.Ramp is null && Interlocked.Exchange(ref _logged, 1) == 0)
         {
-            log($"no desktop accent colour: {Resolved.Reason}");
+            log($"no desktop accent colour: {current.AccentReason}");
         }
     }
 

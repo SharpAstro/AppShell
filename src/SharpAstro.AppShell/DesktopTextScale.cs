@@ -76,32 +76,31 @@ internal static class TextScaleResolver
 
 /// <summary>
 /// The desktop's Text size setting (Settings, Accessibility), opt-in: nothing here applies it. An app multiplies its own
-/// base font size by <see cref="Factor"/>. Read once, in the static initialiser, on first use and on whatever thread
-/// touches it first (touch it at startup, e.g. with <see cref="LogOnce(Action{string})"/>), so a change made in Windows
-/// settings during the session shows at the next launch. <see cref="Factor"/> is 1.0 to 2.25 (Windows publishes 100-225
+/// base font size by <see cref="Factor"/>. The latest <see cref="DesktopSettings"/> snapshot: read on first use
+/// (touch it at startup, e.g. with <see cref="LogOnce(Action{string})"/>), and it follows changes made in Windows
+/// settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from SDL_SetWindowsMessageHook). <see cref="Factor"/> is 1.0 to 2.25 (Windows publishes 100-225
 /// percent); where none is published, or the value is outside that range (refused, not clamped), it is 1.0 and
 /// <see cref="Reason"/> says why.
 /// </summary>
 public static class DesktopTextScale
 {
-    private static readonly (float Factor, string? Reason) Resolved = TextScaleResolver.Resolve(new RegistryTextScaleSource());
-
     private static int _logged;
 
-    /// <summary>The desktop's text scale factor, 1.0-2.25, read once on first use; 1.0 when none is published.</summary>
-    public static float Factor => Resolved.Factor;
+    /// <summary>The desktop's text scale factor, 1.0-2.25, the latest reading; 1.0 when none is published.</summary>
+    public static float Factor => DesktopSettings.Current.Factor;
 
     /// <summary>Why the factor is the 1.0 fallback; null when the desktop published one.</summary>
-    public static string? Reason => Resolved.Reason;
+    public static string? Reason => DesktopSettings.Current.TextScaleReason;
 
     /// <summary>Says once, why there is no desktop text scale; nothing when there is one.</summary>
     /// <param name="log">Where the line goes (an app's own log).</param>
     public static void LogOnce(Action<string> log)
     {
         LogSink.Require(log);
-        if (Resolved.Reason is not null && Interlocked.Exchange(ref _logged, 1) == 0)
+        var reason = DesktopSettings.Current.TextScaleReason;
+        if (reason is not null && Interlocked.Exchange(ref _logged, 1) == 0)
         {
-            log($"no desktop text scale: {Resolved.Reason}");
+            log($"no desktop text scale: {reason}");
         }
     }
 
