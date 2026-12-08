@@ -21,6 +21,12 @@ Release notes live here rather than beside the version number: the number is one
   `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and `WM_DWMCOLORIZATIONCOLORCHANGED`
   (accent). The `TextScaleFactor` lParam is from the Windows docs, not confirmed with a live window.
 
+- **`DesktopSettings.StartWatching()`: an optional hidden window for apps with no message hook.** Returns a
+  `DesktopSettingsWatcher` (`IDisposable`): a never-shown top-level window on its own background thread, blocking in
+  `GetMessage`, forwarding `WM_SETTINGCHANGE` and `WM_DWMCOLORIZATIONCOLORCHANGED` to `OnWindowMessage`, so `Changed`
+  is raised on the watcher thread. Dispose posts `WM_CLOSE` and joins with a deadline; idempotent. Off Windows it is a
+  no-op with a `Reason`.
+
 ## 1.8
 
 - **Credential store: `ICredentialStore`, `WindowsCredentialStore` and `FileCredentialStore`.** `ICredentialStore`

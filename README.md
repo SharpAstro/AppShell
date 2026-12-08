@@ -277,6 +277,16 @@ DesktopSettings.Changed += (_, e) =>
 };
 ```
 
+No message hook (no SDL, no window loop of your own)? Let AppShell run a hidden window instead:
+
+```csharp
+using var watcher = DesktopSettings.StartWatching();   // no-op off Windows; watcher.Reason says why
+DesktopSettings.Changed += (_, e) => { /* raised on the watcher thread: marshal to your UI thread */ };
+```
+
+The window is a never-shown top-level one on its own thread, blocking in `GetMessage` (message-only windows get no
+broadcasts); disposing the watcher closes it and joins the thread, and is idempotent.
+
 `Changed` is raised synchronously on the thread that fed the message, once per message that changed something.
 Handled: `WM_SETTINGCHANGE` with lParam `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and
 `WM_DWMCOLORIZATIONCOLORCHANGED` (accent).
