@@ -209,7 +209,10 @@ public static class DesktopSettings
         }
     }
 
-    /// <summary>Feeds one window message; anything not handled is ignored without a read.</summary>
+    /// <summary>
+    /// Feeds one window message. Any other message, and a WM_SETTINGCHANGE with a zero lParam, is ignored without a
+    /// read; the first WM_SETTINGCHANGE with any string still takes the first reading, as first use does.
+    /// </summary>
     /// <param name="msg">The message id.</param>
     /// <param name="wParam">The message's wParam.</param>
     /// <param name="lParam">The message's lParam; for WM_SETTINGCHANGE a pointer to a UTF-16 string, or 0.</param>

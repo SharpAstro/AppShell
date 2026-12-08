@@ -127,7 +127,9 @@ internal static class AccentResolver
 /// the latest <see cref="DesktopSettings"/> snapshot: read on first use (touch it at startup, e.g. with
 /// <see cref="LogOnce(Action{string})"/>, so that is not the render thread), and it follows changes made in Windows
 /// settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from
-/// SDL_SetWindowsMessageHook). <see cref="Ramp"/> is null where none is published and <see cref="Reason"/> says why. A colour is picked from the ramp, never lightened or darkened here.
+/// SDL_SetWindowsMessageHook).
+/// <see cref="Ramp"/> is null where none is published and <see cref="Reason"/> says why.
+/// A colour is picked from the ramp, never lightened or darkened here.
 /// </summary>
 public static class DesktopAccent
 {
