@@ -174,6 +174,36 @@ public static class DesktopSettings
         return core;
     }
 
+    /// <summary>
+    /// For apps with no message hook: starts a hidden, never-shown top-level window on its own thread that blocks in
+    /// GetMessage and feeds WM_SETTINGCHANGE and WM_DWMCOLORIZATIONCOLORCHANGED to <see cref="OnWindowMessage"/>.
+    /// <see cref="Changed"/> is then raised on that watcher thread, not the UI thread. Dispose the result to stop it;
+    /// it posts WM_CLOSE and joins the thread with a deadline, and is idempotent. Off Windows, or if the window cannot
+    /// be made, it returns a no-op watcher whose <see cref="DesktopSettingsWatcher.Reason"/> says why.
+    /// </summary>
+    public static DesktopSettingsWatcher StartWatching()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return new DesktopSettingsWatcher(null, "not Windows: there is no desktop settings broadcast to watch");
+        }
+        return StartWatchingWindows();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static DesktopSettingsWatcher StartWatchingWindows()
+    {
+        try
+        {
+            var window = DesktopSettingsWindow.Start(Core.Value, out var reason);
+            return new DesktopSettingsWatcher(window, reason);
+        }
+        catch (Exception ex)
+        {
+            return new DesktopSettingsWatcher(null, ex.Message);
+        }
+    }
+
     /// <summary>Feeds one window message; anything not handled is ignored without a read.</summary>
     /// <param name="msg">The message id.</param>
     /// <param name="wParam">The message's wParam.</param>
