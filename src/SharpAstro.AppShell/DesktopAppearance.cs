@@ -84,35 +84,34 @@ internal static class AppModeResolver
 
 /// <summary>
 /// The desktop's light/dark app mode, opt-in: nothing here applies it. An app follows the desktop by default and may
-/// add its own override on top. Read once, in the static initialiser, on first use and on whatever thread touches it first (touch it at startup,
-/// e.g. with <see cref="LogOnce(Action{string})"/>, so that is not the render thread), so a change made in Windows
-/// settings during the session shows at the next launch. <see cref="Mode"/> is
+/// add its own override on top. The latest <see cref="DesktopSettings"/> snapshot: read on first use (touch it at startup,
+/// e.g. with <see cref="LogOnce(Action{string})"/>, so that is not the render thread), and it follows changes made in
+/// Windows settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from SDL_SetWindowsMessageHook). <see cref="Mode"/> is
 /// <see cref="AppMode.Unknown"/> where none is published and <see cref="Reason"/> says why. Pair with
 /// <c>DesktopAccent.For(darkChrome: DesktopAppearance.IsDark)</c> to pick the matching accent step.
 /// </summary>
 public static class DesktopAppearance
 {
-    private static readonly (AppMode Mode, string? Reason) Resolved = AppModeResolver.Resolve(new RegistryAppModeSource());
-
     private static int _logged;
 
-    /// <summary>The desktop's app mode, read once on first use.</summary>
-    public static AppMode Mode => Resolved.Mode;
+    /// <summary>The desktop's latest app mode.</summary>
+    public static AppMode Mode => DesktopSettings.Current.Mode;
 
     /// <summary>Why the mode is <see cref="AppMode.Unknown"/>; null when it is known.</summary>
-    public static string? Reason => Resolved.Reason;
+    public static string? Reason => DesktopSettings.Current.ModeReason;
 
     /// <summary>True only when the desktop asks for dark; an unknown mode is not dark (see <see cref="Reason"/>).</summary>
-    public static bool IsDark => Resolved.Mode == AppMode.Dark;
+    public static bool IsDark => DesktopSettings.Current.Mode == AppMode.Dark;
 
     /// <summary>Says once, why the app mode is unknown; nothing when it is known.</summary>
     /// <param name="log">Where the line goes (an app's own log).</param>
     public static void LogOnce(Action<string> log)
     {
         LogSink.Require(log);
-        if (Resolved.Mode == AppMode.Unknown && Interlocked.Exchange(ref _logged, 1) == 0)
+        var current = DesktopSettings.Current;
+        if (current.Mode == AppMode.Unknown && Interlocked.Exchange(ref _logged, 1) == 0)
         {
-            log($"no desktop light/dark mode: {Resolved.Reason}");
+            log($"no desktop light/dark mode: {current.ModeReason}");
         }
     }
 

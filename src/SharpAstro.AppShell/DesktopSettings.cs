@@ -1,0 +1,185 @@
+using System.Runtime.InteropServices;
+
+namespace SharpAstro.AppShell;
+
+/// <summary>Which desktop settings a <see cref="DesktopSettings.Changed"/> event says changed.</summary>
+[Flags]
+public enum DesktopSettingsChange
+{
+    /// <summary>Nothing changed; never raised.</summary>
+    None = 0,
+
+    /// <summary>The accent ramp (or the reason there is none) changed.</summary>
+    Accent = 1,
+
+    /// <summary>The light/dark app mode (or its reason) changed.</summary>
+    Mode = 2,
+
+    /// <summary>The Text size factor (or its reason) changed.</summary>
+    TextScale = 4,
+}
+
+/// <summary>Arguments of <see cref="DesktopSettings.Changed"/>.</summary>
+/// <param name="Changed">What changed; never <see cref="DesktopSettingsChange.None"/>.</param>
+public sealed record DesktopSettingsChangedEventArgs(DesktopSettingsChange Changed);
+
+/// <summary>One immutable reading of accent, mode and text scale, with the reason for each fallback.</summary>
+internal sealed record DesktopSnapshot(
+    AccentRamp? Ramp,
+    string? AccentReason,
+    AppMode Mode,
+    string? ModeReason,
+    float Factor,
+    string? TextScaleReason);
+
+/// <summary>
+/// The testable core of <see cref="DesktopSettings"/>: built over three sources, so a test injects fakes and no
+/// registry is read. Holds one immutable <see cref="DesktopSnapshot"/>, swapped atomically; reads take no lock.
+/// </summary>
+internal sealed class DesktopSettingsCore
+{
+    internal const uint WmSettingChange = 0x001A;
+    internal const uint WmDwmColorizationColorChanged = 0x0320;
+    internal const string ImmersiveColorSet = "ImmersiveColorSet";
+
+    // The lParam Windows sends with WM_SETTINGCHANGE when Settings > Accessibility > Text size changes is the string
+    // "TextScaleFactor" (the name of the value it writes under HKCU\Software\Microsoft\Accessibility). Found from the
+    // Windows documentation of the UISettings.TextScaleFactorChanged source and the registry value it tracks; not
+    // confirmed with a live window here, because that would mean changing the person's Text size. Mode and accent
+    // both arrive as "ImmersiveColorSet"; WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) covers the accent only.
+    internal const string TextScaleFactor = "TextScaleFactor";
+
+    private readonly IAccentSource _accent;
+    private readonly IAppModeSource _mode;
+    private readonly ITextScaleSource _text;
+    private DesktopSnapshot _current;
+
+    internal DesktopSettingsCore(IAccentSource accent, IAppModeSource mode, ITextScaleSource text)
+    {
+        _accent = accent;
+        _mode = mode;
+        _text = text;
+        _current = ReadAll();
+    }
+
+    /// <summary>Raised synchronously on the caller's thread, once per message that changed something.</summary>
+    internal event EventHandler<DesktopSettingsChangedEventArgs>? Changed;
+
+    /// <summary>The latest snapshot.</summary>
+    internal DesktopSnapshot Current => Volatile.Read(ref _current);
+
+    private DesktopSnapshot ReadAll()
+    {
+        var (ramp, accentReason) = AccentResolver.Resolve(_accent);
+        var (mode, modeReason) = AppModeResolver.Resolve(_mode);
+        var (factor, textReason) = TextScaleResolver.Resolve(_text);
+        return new DesktopSnapshot(ramp, accentReason, mode, modeReason, factor, textReason);
+    }
+
+    /// <summary>Handles one window message; lParam may be 0 and is only read as a string when it is not.</summary>
+    internal DesktopSettingsChange OnWindowMessage(uint msg, nint wParam, nint lParam)
+    {
+        var areas = DesktopSettingsChange.None;
+        if (msg == WmDwmColorizationColorChanged)
+        {
+            areas = DesktopSettingsChange.Accent;
+        }
+        else if (msg == WmSettingChange && lParam != 0)
+        {
+            switch (Marshal.PtrToStringUni(lParam))
+            {
+                case ImmersiveColorSet:
+                    areas = DesktopSettingsChange.Accent | DesktopSettingsChange.Mode;
+                    break;
+                case TextScaleFactor:
+                    areas = DesktopSettingsChange.TextScale;
+                    break;
+            }
+        }
+        if (areas == DesktopSettingsChange.None)
+        {
+            return DesktopSettingsChange.None;
+        }
+
+        var old = Current;
+        var next = old;
+        if (areas.HasFlag(DesktopSettingsChange.Accent))
+        {
+            var (ramp, reason) = AccentResolver.Resolve(_accent);
+            next = next with { Ramp = ramp, AccentReason = reason };
+        }
+        if (areas.HasFlag(DesktopSettingsChange.Mode))
+        {
+            var (mode, reason) = AppModeResolver.Resolve(_mode);
+            next = next with { Mode = mode, ModeReason = reason };
+        }
+        if (areas.HasFlag(DesktopSettingsChange.TextScale))
+        {
+            var (factor, reason) = TextScaleResolver.Resolve(_text);
+            next = next with { Factor = factor, TextScaleReason = reason };
+        }
+
+        var changed = DesktopSettingsChange.None;
+        if (!Equals(old.Ramp, next.Ramp) || old.AccentReason != next.AccentReason)
+        {
+            changed |= DesktopSettingsChange.Accent;
+        }
+        if (old.Mode != next.Mode || old.ModeReason != next.ModeReason)
+        {
+            changed |= DesktopSettingsChange.Mode;
+        }
+        if (old.Factor != next.Factor || old.TextScaleReason != next.TextScaleReason)
+        {
+            changed |= DesktopSettingsChange.TextScale;
+        }
+        if (changed == DesktopSettingsChange.None)
+        {
+            return changed;
+        }
+
+        Interlocked.Exchange(ref _current, next);
+        Changed?.Invoke(this, new DesktopSettingsChangedEventArgs(changed));
+        return changed;
+    }
+}
+
+/// <summary>
+/// Follows desktop setting changes live. An app's message loop feeds <see cref="OnWindowMessage"/> (with SDL3:
+/// <c>SDL_SetWindowsMessageHook</c>, passing the MSG's message, wParam and lParam); it re-reads only the affected
+/// settings, swaps one immutable snapshot that <see cref="DesktopAccent"/>, <see cref="DesktopAppearance"/> and
+/// <see cref="DesktopTextScale"/> read, and raises <see cref="Changed"/> once, naming what changed. Handled:
+/// WM_SETTINGCHANGE (0x001A) with lParam "ImmersiveColorSet" (light/dark mode and accent) or "TextScaleFactor"
+/// (Text size), and WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) (accent). Nothing polls; without the feed the values stay
+/// those read at first use.
+/// </summary>
+public static class DesktopSettings
+{
+    private static readonly Lazy<DesktopSettingsCore> Core = new(CreateCore);
+
+    private static EventHandler<DesktopSettingsChangedEventArgs>? _changed;
+
+    /// <summary>Raised synchronously on the thread that fed the message, once per message that changed something.</summary>
+    public static event EventHandler<DesktopSettingsChangedEventArgs>? Changed
+    {
+        add => _changed += value;
+        remove => _changed -= value;
+    }
+
+    internal static DesktopSnapshot Current => Core.Value.Current;
+
+    private static DesktopSettingsCore CreateCore()
+    {
+        var core = new DesktopSettingsCore(new RegistryAccentSource(), new RegistryAppModeSource(), new RegistryTextScaleSource());
+        core.Changed += (_, e) => _changed?.Invoke(null, e);
+        return core;
+    }
+
+    /// <summary>Feeds one window message; anything not handled is ignored without a read.</summary>
+    /// <param name="msg">The message id.</param>
+    /// <param name="wParam">The message's wParam.</param>
+    /// <param name="lParam">The message's lParam; for WM_SETTINGCHANGE a pointer to a UTF-16 string, or 0.</param>
+    public static void OnWindowMessage(uint msg, nint wParam, nint lParam)
+    {
+        Core.Value.OnWindowMessage(msg, wParam, lParam);
+    }
+}
