@@ -19,7 +19,8 @@ Release notes live here rather than beside the version number: the number is one
   `DesktopAccent`, `DesktopAppearance` and `DesktopTextScale` now return the latest snapshot (no lock on read), so
   their values no longer wait for the next launch once the app feeds the seam. Handled: `WM_SETTINGCHANGE` with lParam
   `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and `WM_DWMCOLORIZATIONCOLORCHANGED`
-  (accent). The `TextScaleFactor` lParam is from the Windows docs, not confirmed with a live window.
+  (accent). The `TextScaleFactor` lParam string is assumed from the registry value's name: no Windows documentation names it
+  and no live capture has confirmed it, so a person must confirm it once with a real Text size change.
 
 - **`DesktopSettings.StartWatching()`: an optional hidden window for apps with no message hook.** Returns a
   `DesktopSettingsWatcher` (`IDisposable`): a never-shown top-level window on its own background thread, blocking in

@@ -31,7 +31,7 @@ public partial class DesktopSettingsWindowTests
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public async Task Setting_change_sent_to_the_watcher_window_raises_Changed_and_dispose_ends_the_thread()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "needs a Windows desktop to host the hidden window");
 
         var accent = new Accent();
         var core = new DesktopSettingsCore(accent, new Mode(), new Text());

@@ -227,9 +227,8 @@ scheme key, the AppUserModelId key and the toasts.
 ## Desktop appearance
 
 Opt-in: nothing here changes how your app draws unless you ask. `DesktopAccent` and `DesktopAppearance` read what
-the desktop publishes, once, in a static initialiser on first use (on whatever thread touches it first, so touch it at startup rather
-than on the render thread), so a change made in Windows
-settings shows at the next launch.
+the desktop publishes, on first use (on whatever thread touches it first, so touch it at startup rather than on the
+render thread); a change made in Windows settings follows live when you feed `DesktopSettings` (see below).
 
 - `DesktopAccent.Ramp` is the accent ramp (HKCU `Explorer\Accent\AccentPalette`: Light3, Light2, Light1, Base,
   Dark1, Dark2, Dark3, Extra). `DesktopAccent.For(darkChrome)` picks one of its own steps, never a lightened or
@@ -251,7 +250,7 @@ var accent = DesktopAccent.For(darkChrome: dark) ?? myOwnDefaultAccent;
 ### Text size
 
 `DesktopTextScale.Factor` is the Windows Text size setting (Accessibility, HKCU
-`Software\Microsoft\Accessibility\TextScaleFactor`, 100-225 percent) as 1.0-2.25, read once like the above. Nothing
+`Software\Microsoft\Accessibility\TextScaleFactor`, 100-225 percent) as 1.0-2.25, read on first use like the above. Nothing
 applies it: multiply your own base font size by it. A missing value, another type or a number outside 100-225 gives
 1.0 (refused, not clamped) with a `Reason`; `DesktopTextScale.LogOnce(logger)` says why, once.
 
@@ -267,7 +266,12 @@ The values above are read on first use. To follow Windows settings while the app
 
 ```csharp
 // SDL3 on Windows: the hook receives the MSG; pass its message, wParam and lParam.
-unsafe void Hook(void* userdata, MSG* m) => DesktopSettings.OnWindowMessage(m->message, m->wParam, m->lParam);
+// SDL_WindowsMessageHook returns bool: true lets the message go on, false drops it.
+unsafe bool Hook(void* userdata, MSG* m)
+{
+    DesktopSettings.OnWindowMessage(m->message, (nint)m->wParam, m->lParam);
+    return true;
+}
 SDL_SetWindowsMessageHook(Hook, null);
 
 DesktopSettings.Changed += (_, e) =>
@@ -289,7 +293,9 @@ broadcasts); disposing the watcher closes it and joins the thread, and is idempo
 
 `Changed` is raised synchronously on the thread that fed the message, once per message that changed something.
 Handled: `WM_SETTINGCHANGE` with lParam `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and
-`WM_DWMCOLORIZATIONCOLORCHANGED` (accent).
+`WM_DWMCOLORIZATIONCOLORCHANGED` (accent). The `TextScaleFactor` string is an assumption from the registry value's
+name: no Windows documentation names it and no live capture has confirmed it, so confirm it once with a real Text size
+change before relying on the Text size path.
 
 ## Credential store
 

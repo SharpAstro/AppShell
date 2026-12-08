@@ -86,8 +86,8 @@ internal static class AppModeResolver
 /// The desktop's light/dark app mode, opt-in: nothing here applies it. An app follows the desktop by default and may
 /// add its own override on top. The latest <see cref="DesktopSettings"/> snapshot: read on first use (touch it at startup,
 /// e.g. with <see cref="LogOnce(Action{string})"/>, so that is not the render thread), and it follows changes made in
-/// Windows settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from SDL_SetWindowsMessageHook). <see cref="Mode"/> is
-/// <see cref="AppMode.Unknown"/> where none is published and <see cref="Reason"/> says why. Pair with
+/// Windows settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from
+/// SDL_SetWindowsMessageHook). <see cref="Mode"/> is <see cref="AppMode.Unknown"/> where none is published and <see cref="Reason"/> says why. Pair with
 /// <c>DesktopAccent.For(darkChrome: DesktopAppearance.IsDark)</c> to pick the matching accent step.
 /// </summary>
 public static class DesktopAppearance
