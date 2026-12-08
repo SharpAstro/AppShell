@@ -248,6 +248,18 @@ var dark = userOverride ?? DesktopAppearance.IsDark;
 var accent = DesktopAccent.For(darkChrome: dark) ?? myOwnDefaultAccent;
 ```
 
+### Text size
+
+`DesktopTextScale.Factor` is the Windows Text size setting (Accessibility, HKCU
+`Software\Microsoft\Accessibility\TextScaleFactor`, 100-225 percent) as 1.0-2.25, read once like the above. Nothing
+applies it: multiply your own base font size by it. A missing value, another type or a number outside 100-225 gives
+1.0 (refused, not clamped) with a `Reason`; `DesktopTextScale.LogOnce(logger)` says why, once.
+
+```csharp
+DesktopTextScale.LogOnce(logger);
+var fontSize = baseFontSize * DesktopTextScale.Factor;
+```
+
 ## Credential store
 
 `ICredentialStore` (`Get`, `Set`, `null` removes) holds small secrets such as API keys outside an app's settings
