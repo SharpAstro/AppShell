@@ -79,7 +79,9 @@ internal static class TextScaleResolver
 /// base font size by <see cref="Factor"/>. The latest <see cref="DesktopSettings"/> snapshot: read on first use
 /// (touch it at startup, e.g. with <see cref="LogOnce(Action{string})"/>), and it follows changes made in Windows
 /// settings live when the app feeds <see cref="DesktopSettings.OnWindowMessage"/> (e.g. from
-/// SDL_SetWindowsMessageHook). <see cref="Factor"/> is 1.0 to 2.25 (Windows publishes 100-225 percent); where none is published, or the value is outside that range (refused, not clamped), it is 1.0 and
+/// SDL_SetWindowsMessageHook).
+/// <see cref="Factor"/> is 1.0 to 2.25 (Windows publishes 100-225 percent);
+/// where none is published, or the value is outside that range (refused, not clamped), it is 1.0 and
 /// <see cref="Reason"/> says why.
 /// </summary>
 public static class DesktopTextScale
