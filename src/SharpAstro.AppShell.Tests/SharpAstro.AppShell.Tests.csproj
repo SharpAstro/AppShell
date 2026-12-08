@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPublishable>false</IsPublishable>
     <IsPackable>false</IsPackable>
+    <!-- LibraryImport (the SendMessage in DesktopSettingsWindowTests) emits unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 

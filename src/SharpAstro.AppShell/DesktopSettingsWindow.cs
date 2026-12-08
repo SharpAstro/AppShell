@@ -25,7 +25,14 @@ public sealed class DesktopSettingsWatcher : IDisposable
     public bool IsRunning => _window is not null;
 
     /// <summary>Stops the window and joins its thread with a deadline. Idempotent.</summary>
-    public void Dispose() => _window?.Dispose();
+    public void Dispose()
+    {
+        // _window is only ever set on Windows; the guard tells the platform analyzer so.
+        if (OperatingSystem.IsWindows())
+        {
+            _window?.Dispose();
+        }
+    }
 }
 
 /// <summary>
