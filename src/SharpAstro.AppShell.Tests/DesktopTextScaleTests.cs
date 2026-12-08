@@ -69,10 +69,7 @@ public class DesktopTextScaleTests
     [Fact]
     public void Registry_source_off_Windows_gives_a_reason_never_throws()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the off-Windows path only exists off Windows");
         var (value, reason) = new RegistryTextScaleSource().Read();
         value.ShouldBeNull();
         reason.ShouldNotBeNullOrWhiteSpace();

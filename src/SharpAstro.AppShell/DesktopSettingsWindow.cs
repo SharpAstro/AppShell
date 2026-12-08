@@ -11,6 +11,7 @@ namespace SharpAstro.AppShell;
 public sealed class DesktopSettingsWatcher : IDisposable
 {
     private readonly DesktopSettingsWindow? _window;
+    private int _disposed;
 
     internal DesktopSettingsWatcher(DesktopSettingsWindow? window, string? reason)
     {
@@ -22,11 +23,15 @@ public sealed class DesktopSettingsWatcher : IDisposable
     public string? Reason { get; }
 
     /// <summary>Whether the hidden window is running.</summary>
-    public bool IsRunning => _window is not null;
+    public bool IsRunning => _window is not null && Volatile.Read(ref _disposed) == 0;
 
-    /// <summary>Stops the window and joins its thread with a deadline. Idempotent.</summary>
+    /// <summary>
+    /// Stops the window and joins its thread with a deadline. Idempotent. Do not call it from inside a
+    /// <see cref="DesktopSettings.Changed"/> handler: that runs on the watcher thread, which would join itself.
+    /// </summary>
     public void Dispose()
     {
+        Volatile.Write(ref _disposed, 1);
         // _window is only ever set on Windows; the guard tells the platform analyzer so.
         if (OperatingSystem.IsWindows())
         {
@@ -76,6 +81,12 @@ internal sealed unsafe partial class DesktopSettingsWindow : IDisposable
         w._thread.Start();
         if (!w._ready.Wait(StartDeadline))
         {
+            // The thread may still make its window later; mark it disposed so it closes itself at once.
+            Interlocked.Exchange(ref w._disposed, 1);
+            if (w._hwnd != 0)
+            {
+                PostMessageW(w._hwnd, WmClose, 0, 0);
+            }
             reason = "the watcher window did not start in time";
             return null;
         }
@@ -116,10 +127,11 @@ internal sealed unsafe partial class DesktopSettingsWindow : IDisposable
                 if (hwnd == 0)
                 {
                     _failure = "CreateWindowExW failed (" + Marshal.GetLastWin32Error() + ")";
+                    UnregisterClassW(name, hInstance);
                     return;
                 }
                 Targets[hwnd] = _core;
-                _hwnd = hwnd;
+                Volatile.Write(ref _hwnd, hwnd);
             }
         }
         finally
@@ -129,6 +141,11 @@ internal sealed unsafe partial class DesktopSettingsWindow : IDisposable
         if (_hwnd == 0)
         {
             return;
+        }
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            // Start gave up waiting before the window existed: close it now, the loop below then ends.
+            PostMessageW(_hwnd, WmClose, 0, 0);
         }
 
         try

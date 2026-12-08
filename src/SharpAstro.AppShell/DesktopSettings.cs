@@ -42,16 +42,18 @@ internal sealed class DesktopSettingsCore
     internal const uint WmDwmColorizationColorChanged = 0x0320;
     internal const string ImmersiveColorSet = "ImmersiveColorSet";
 
-    // The lParam Windows sends with WM_SETTINGCHANGE when Settings > Accessibility > Text size changes is the string
-    // "TextScaleFactor" (the name of the value it writes under HKCU\Software\Microsoft\Accessibility). Found from the
-    // Windows documentation of the UISettings.TextScaleFactorChanged source and the registry value it tracks; not
-    // confirmed with a live window here, because that would mean changing the person's Text size. Mode and accent
-    // both arrive as "ImmersiveColorSet"; WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) covers the accent only.
+    // ASSUMED, not confirmed: the lParam Windows sends with WM_SETTINGCHANGE when Settings > Accessibility > Text size
+    // changes is taken to be the string "TextScaleFactor", the name of the registry value it writes under
+    // HKCU\Software\Microsoft\Accessibility. No Windows documentation names this string (neither the WM_SETTINGCHANGE
+    // page nor UISettings.TextScaleFactorChanged does) and no live capture has confirmed it; that needs one real Text
+    // size change by a person. If Windows sends something else, Changed(TextScale) never fires. Mode and accent both
+    // arrive as "ImmersiveColorSet"; WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) covers the accent only.
     internal const string TextScaleFactor = "TextScaleFactor";
 
     private readonly IAccentSource _accent;
     private readonly IAppModeSource _mode;
     private readonly ITextScaleSource _text;
+    private readonly object _writers = new();
     private DesktopSnapshot _current;
 
     internal DesktopSettingsCore(IAccentSource accent, IAppModeSource mode, ITextScaleSource text)
@@ -62,7 +64,7 @@ internal sealed class DesktopSettingsCore
         _current = ReadAll();
     }
 
-    /// <summary>Raised synchronously on the caller's thread, once per message that changed something.</summary>
+    /// <summary>Raised synchronously on the caller's thread, once per message that changed something, outside the writer lock.</summary>
     internal event EventHandler<DesktopSettingsChangedEventArgs>? Changed;
 
     /// <summary>The latest snapshot.</summary>
@@ -101,43 +103,51 @@ internal sealed class DesktopSettingsCore
             return DesktopSettingsChange.None;
         }
 
-        var old = Current;
-        var next = old;
-        if (areas.HasFlag(DesktopSettingsChange.Accent))
+        DesktopSettingsChange changed;
+        DesktopSnapshot next;
+        // Writers are serialized: read, compute, swap and the decision to raise happen under one lock, so two threads
+        // feeding one broadcast raise one event and never lose each other's area. Reads stay lock-free.
+        lock (_writers)
         {
-            var (ramp, reason) = AccentResolver.Resolve(_accent);
-            next = next with { Ramp = ramp, AccentReason = reason };
-        }
-        if (areas.HasFlag(DesktopSettingsChange.Mode))
-        {
-            var (mode, reason) = AppModeResolver.Resolve(_mode);
-            next = next with { Mode = mode, ModeReason = reason };
-        }
-        if (areas.HasFlag(DesktopSettingsChange.TextScale))
-        {
-            var (factor, reason) = TextScaleResolver.Resolve(_text);
-            next = next with { Factor = factor, TextScaleReason = reason };
+            var old = Current;
+            next = old;
+            if (areas.HasFlag(DesktopSettingsChange.Accent))
+            {
+                var (ramp, reason) = AccentResolver.Resolve(_accent);
+                next = next with { Ramp = ramp, AccentReason = reason };
+            }
+            if (areas.HasFlag(DesktopSettingsChange.Mode))
+            {
+                var (mode, reason) = AppModeResolver.Resolve(_mode);
+                next = next with { Mode = mode, ModeReason = reason };
+            }
+            if (areas.HasFlag(DesktopSettingsChange.TextScale))
+            {
+                var (factor, reason) = TextScaleResolver.Resolve(_text);
+                next = next with { Factor = factor, TextScaleReason = reason };
+            }
+
+            changed = DesktopSettingsChange.None;
+            if (!Equals(old.Ramp, next.Ramp) || old.AccentReason != next.AccentReason)
+            {
+                changed |= DesktopSettingsChange.Accent;
+            }
+            if (old.Mode != next.Mode || old.ModeReason != next.ModeReason)
+            {
+                changed |= DesktopSettingsChange.Mode;
+            }
+            if (old.Factor != next.Factor || old.TextScaleReason != next.TextScaleReason)
+            {
+                changed |= DesktopSettingsChange.TextScale;
+            }
+            if (changed == DesktopSettingsChange.None)
+            {
+                return changed;
+            }
+
+            Volatile.Write(ref _current, next);
         }
 
-        var changed = DesktopSettingsChange.None;
-        if (!Equals(old.Ramp, next.Ramp) || old.AccentReason != next.AccentReason)
-        {
-            changed |= DesktopSettingsChange.Accent;
-        }
-        if (old.Mode != next.Mode || old.ModeReason != next.ModeReason)
-        {
-            changed |= DesktopSettingsChange.Mode;
-        }
-        if (old.Factor != next.Factor || old.TextScaleReason != next.TextScaleReason)
-        {
-            changed |= DesktopSettingsChange.TextScale;
-        }
-        if (changed == DesktopSettingsChange.None)
-        {
-            return changed;
-        }
-
-        Interlocked.Exchange(ref _current, next);
         Changed?.Invoke(this, new DesktopSettingsChangedEventArgs(changed));
         return changed;
     }
@@ -148,7 +158,7 @@ internal sealed class DesktopSettingsCore
 /// <c>SDL_SetWindowsMessageHook</c>, passing the MSG's message, wParam and lParam); it re-reads only the affected
 /// settings, swaps one immutable snapshot that <see cref="DesktopAccent"/>, <see cref="DesktopAppearance"/> and
 /// <see cref="DesktopTextScale"/> read, and raises <see cref="Changed"/> once, naming what changed. Handled:
-/// WM_SETTINGCHANGE (0x001A) with lParam "ImmersiveColorSet" (light/dark mode and accent) or "TextScaleFactor"
+/// WM_SETTINGCHANGE (0x001A) with lParam "ImmersiveColorSet" (light/dark mode and accent) or "TextScaleFactor" (assumed)
 /// (Text size), and WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) (accent). Nothing polls; without the feed the values stay
 /// those read at first use.
 /// </summary>
@@ -156,28 +166,23 @@ public static class DesktopSettings
 {
     private static readonly Lazy<DesktopSettingsCore> Core = new(CreateCore);
 
-    private static EventHandler<DesktopSettingsChangedEventArgs>? _changed;
-
     /// <summary>Raised synchronously on the thread that fed the message, once per message that changed something.</summary>
-    public static event EventHandler<DesktopSettingsChangedEventArgs>? Changed
-    {
-        add => _changed += value;
-        remove => _changed -= value;
-    }
+    public static event EventHandler<DesktopSettingsChangedEventArgs>? Changed;
 
     internal static DesktopSnapshot Current => Core.Value.Current;
 
     private static DesktopSettingsCore CreateCore()
     {
         var core = new DesktopSettingsCore(new RegistryAccentSource(), new RegistryAppModeSource(), new RegistryTextScaleSource());
-        core.Changed += (_, e) => _changed?.Invoke(null, e);
+        core.Changed += (_, e) => Changed?.Invoke(null, e);
         return core;
     }
 
     /// <summary>
     /// For apps with no message hook: starts a hidden, never-shown top-level window on its own thread that blocks in
     /// GetMessage and feeds WM_SETTINGCHANGE and WM_DWMCOLORIZATIONCOLORCHANGED to <see cref="OnWindowMessage"/>.
-    /// <see cref="Changed"/> is then raised on that watcher thread, not the UI thread. Dispose the result to stop it;
+    /// <see cref="Changed"/> is then raised on that watcher thread, not the UI thread; do not Dispose from inside a
+    /// Changed handler (it would join its own thread until the deadline). Dispose the result to stop it;
     /// it posts WM_CLOSE and joins the thread with a deadline, and is idempotent. Off Windows, or if the window cannot
     /// be made, it returns a no-op watcher whose <see cref="DesktopSettingsWatcher.Reason"/> says why.
     /// </summary>
@@ -210,6 +215,11 @@ public static class DesktopSettings
     /// <param name="lParam">The message's lParam; for WM_SETTINGCHANGE a pointer to a UTF-16 string, or 0.</param>
     public static void OnWindowMessage(uint msg, nint wParam, nint lParam)
     {
+        if (msg != DesktopSettingsCore.WmDwmColorizationColorChanged
+            && !(msg == DesktopSettingsCore.WmSettingChange && lParam != 0))
+        {
+            return;
+        }
         Core.Value.OnWindowMessage(msg, wParam, lParam);
     }
 }

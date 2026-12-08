@@ -133,4 +133,42 @@ public class DesktopSettingsTests
         raised.ShouldBeEmpty();
         (a.Reads, m.Reads, t.Reads).ShouldBe((1, 1, 1));
     }
+
+    [Fact]
+    public void Two_threads_feeding_one_broadcast_raise_one_event()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var (core, a, _, _, _) = Make();
+            var count = 0;
+            core.Changed += (_, _) => Interlocked.Increment(ref count);
+            a.First = (byte)(i + 2);
+            var tasks = new[]
+            {
+                Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet")),
+                Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet")),
+            };
+            Task.WaitAll(tasks);
+            count.ShouldBe(1);
+        }
+    }
+
+    [Fact]
+    public void Two_threads_feeding_different_areas_lose_neither_update()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var (core, a, _, t, _) = Make();
+            var seen = 0;
+            core.Changed += (_, e) => Interlocked.Or(ref seen, (int)e.Changed);
+            a.First = 9;
+            t.Percent = 150;
+            Task.WaitAll(
+                Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet")),
+                Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "TextScaleFactor")));
+            core.Current.Factor.ShouldBe(1.5f);
+            core.Current.Ramp.ShouldNotBeNull().Light3.R.ShouldBe((byte)9);
+            seen.ShouldBe((int)(DesktopSettingsChange.Accent | DesktopSettingsChange.TextScale));
+        }
+    }
 }
