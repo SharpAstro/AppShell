@@ -4,6 +4,14 @@ Release notes live here rather than beside the version number: the number is one
 `Directory.Build.props` and nothing reads prose from there. Newest first, one section per
 `MAJOR.MINOR`.
 
+## 1.9
+
+- **`DesktopTextScale`: the desktop's Text size, read once, opt-in.** `DesktopTextScale.Factor` is Windows'
+  Accessibility Text size (HKCU `Software\Microsoft\Accessibility\TextScaleFactor`, 100-225 percent) as 1.0-2.25;
+  `Reason` says why it is the 1.0 fallback and `LogOnce(...)` says so once. Nothing applies it: an app multiplies its
+  own base font size. Decision: a value outside 100-225 (or of another type) is refused, not clamped: factor 1.0 and a
+  reason naming the value. Off Windows nothing is thrown.
+
 ## 1.8
 
 - **Credential store: `ICredentialStore`, `WindowsCredentialStore` and `FileCredentialStore`.** `ICredentialStore`
