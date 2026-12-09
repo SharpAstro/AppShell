@@ -65,7 +65,9 @@ internal sealed class DesktopSettingsCore
         _current = ReadAll();
     }
 
-    /// <summary>Raised synchronously on the caller's thread, once per message that changed something, outside the writer lock.</summary>
+    /// <summary>
+    /// Raised synchronously on the caller's thread, once per message that changed something, outside the writer lock.
+    /// </summary>
     internal event EventHandler<DesktopSettingsChangedEventArgs>? Changed;
 
     /// <summary>The latest snapshot.</summary>
@@ -79,33 +81,52 @@ internal sealed class DesktopSettingsCore
         return new DesktopSnapshot(ramp, accentReason, mode, modeReason, factor, textReason);
     }
 
+    /// <summary>
+    /// The one rule for which messages may need a read: WM_DWMCOLORIZATIONCOLORCHANGED, and WM_SETTINGCHANGE with a
+    /// non-zero lParam or wParam SPI_SETNONCLIENTMETRICS. Every other message is dropped without touching a source,
+    /// by <see cref="DesktopSettings.OnWindowMessage"/> before the core is made and by
+    /// <see cref="OnWindowMessage"/>.
+    /// </summary>
+    internal static bool MayNeedRead(uint msg, nint wParam, nint lParam)
+        => msg == WmDwmColorizationColorChanged
+            || (msg == WmSettingChange && (lParam != 0 || wParam == SpiSetNonClientMetrics));
+
+    /// <summary>
+    /// The areas one message asks to re-read, OR-ed: WM_DWMCOLORIZATIONCOLORCHANGED adds Accent; for WM_SETTINGCHANGE,
+    /// wParam SPI_SETNONCLIENTMETRICS adds TextScale, and a non-zero lParam is read as a string as well and adds its
+    /// own ("ImmersiveColorSet": Accent and Mode; "WindowMetrics": TextScale).
+    /// </summary>
+    internal static DesktopSettingsChange AreasOf(uint msg, nint wParam, nint lParam)
+    {
+        if (!MayNeedRead(msg, wParam, lParam))
+        {
+            return DesktopSettingsChange.None;
+        }
+        if (msg == WmDwmColorizationColorChanged)
+        {
+            return DesktopSettingsChange.Accent;
+        }
+
+        var areas = wParam == SpiSetNonClientMetrics ? DesktopSettingsChange.TextScale : DesktopSettingsChange.None;
+        if (lParam != 0)
+        {
+            switch (Marshal.PtrToStringUni(lParam))
+            {
+                case ImmersiveColorSet:
+                    areas |= DesktopSettingsChange.Accent | DesktopSettingsChange.Mode;
+                    break;
+                case WindowMetrics:
+                    areas |= DesktopSettingsChange.TextScale;
+                    break;
+            }
+        }
+        return areas;
+    }
+
     /// <summary>Handles one window message; lParam may be 0 and is only read as a string when it is not.</summary>
     internal DesktopSettingsChange OnWindowMessage(uint msg, nint wParam, nint lParam)
     {
-        var areas = DesktopSettingsChange.None;
-        if (msg == WmDwmColorizationColorChanged)
-        {
-            areas = DesktopSettingsChange.Accent;
-        }
-        else if (msg == WmSettingChange)
-        {
-            if (wParam == SpiSetNonClientMetrics)
-            {
-                areas = DesktopSettingsChange.TextScale;
-            }
-            else if (lParam != 0)
-            {
-                switch (Marshal.PtrToStringUni(lParam))
-                {
-                    case ImmersiveColorSet:
-                        areas = DesktopSettingsChange.Accent | DesktopSettingsChange.Mode;
-                        break;
-                    case WindowMetrics:
-                        areas = DesktopSettingsChange.TextScale;
-                        break;
-                }
-            }
-        }
+        var areas = AreasOf(msg, wParam, lParam);
         if (areas == DesktopSettingsChange.None)
         {
             return DesktopSettingsChange.None;
@@ -167,8 +188,8 @@ internal sealed class DesktopSettingsCore
 /// settings, swaps one immutable snapshot that <see cref="DesktopAccent"/>, <see cref="DesktopAppearance"/> and
 /// <see cref="DesktopTextScale"/> read, and raises <see cref="Changed"/> once, naming what changed. Handled:
 /// WM_SETTINGCHANGE (0x001A) with lParam "ImmersiveColorSet" (light/dark mode and accent) or "WindowMetrics" / wParam
-/// SPI_SETNONCLIENTMETRICS (Text size), and WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) (accent). Nothing polls; without the feed the values stay
-/// those read at first use.
+/// SPI_SETNONCLIENTMETRICS (Text size), and WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) (accent). Nothing polls;
+/// without the feed the values stay those read at first use.
 /// </summary>
 public static class DesktopSettings
 {
@@ -219,19 +240,28 @@ public static class DesktopSettings
 
     /// <summary>
     /// Feeds one window message. Any other message, and a WM_SETTINGCHANGE with a zero lParam and a wParam other than
-    /// SPI_SETNONCLIENTMETRICS (0x2A, which Windows sends with a null lParam for Text size), is ignored without a read; the first WM_SETTINGCHANGE with any string still takes the first reading, as first use does.
+    /// SPI_SETNONCLIENTMETRICS (0x2A, which Windows sends with a null lParam for Text size), is ignored without a
+    /// read; the first WM_SETTINGCHANGE with any string still takes the first reading, as first use does.
     /// </summary>
     /// <param name="msg">The message id.</param>
     /// <param name="wParam">The message's wParam.</param>
     /// <param name="lParam">The message's lParam; for WM_SETTINGCHANGE a pointer to a UTF-16 string, or 0.</param>
     public static void OnWindowMessage(uint msg, nint wParam, nint lParam)
     {
-        if (msg != DesktopSettingsCore.WmDwmColorizationColorChanged
-            && !(msg == DesktopSettingsCore.WmSettingChange
-                && (lParam != 0 || wParam == DesktopSettingsCore.SpiSetNonClientMetrics)))
+        Feed(msg, wParam, lParam, static () => Core.Value);
+    }
+
+    /// <summary>
+    /// <see cref="OnWindowMessage"/> over a given core: <paramref name="core"/> is called only for a message
+    /// <see cref="DesktopSettingsCore.MayNeedRead"/> lets through, so a test proves the filter with a fake and never
+    /// touches the real registry.
+    /// </summary>
+    internal static void Feed(uint msg, nint wParam, nint lParam, Func<DesktopSettingsCore> core)
+    {
+        if (!DesktopSettingsCore.MayNeedRead(msg, wParam, lParam))
         {
             return;
         }
-        Core.Value.OnWindowMessage(msg, wParam, lParam);
+        core().OnWindowMessage(msg, wParam, lParam);
     }
 }
