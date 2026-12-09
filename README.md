@@ -292,10 +292,8 @@ The window is a never-shown top-level one on its own thread, blocking in `GetMes
 broadcasts); disposing the watcher closes it and joins the thread, and is idempotent.
 
 `Changed` is raised synchronously on the thread that fed the message, once per message that changed something.
-Handled: `WM_SETTINGCHANGE` with lParam `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and
-`WM_DWMCOLORIZATIONCOLORCHANGED` (accent). The `TextScaleFactor` string is an assumption from the registry value's
-name: no Windows documentation names it and no live capture has confirmed it, so confirm it once with a real Text size
-change before relying on the Text size path.
+Handled: `WM_SETTINGCHANGE` with lParam `ImmersiveColorSet` (mode and accent) or `WindowMetrics` / wParam `SPI_SETNONCLIENTMETRICS` (0x2A, any lParam, null included) (Text size), and
+`WM_DWMCOLORIZATIONCOLORCHANGED` (accent). Windows never sends a `TextScaleFactor` string (captured on Windows 11 26300).
 
 ## Credential store
 

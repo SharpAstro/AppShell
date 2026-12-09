@@ -45,12 +45,12 @@ public class DesktopSettingsTests
         return (core, a, m, t, raised);
     }
 
-    private static DesktopSettingsChange Send(DesktopSettingsCore core, uint msg, string? lParam)
+    private static DesktopSettingsChange Send(DesktopSettingsCore core, uint msg, string? lParam, nint wParam = 0)
     {
         var p = lParam is null ? 0 : Marshal.StringToHGlobalUni(lParam);
         try
         {
-            return core.OnWindowMessage(msg, 0, p);
+            return core.OnWindowMessage(msg, wParam, p);
         }
         finally
         {
@@ -63,7 +63,7 @@ public class DesktopSettingsTests
     {
         var (core, a, m, t, raised) = Make();
         t.Percent = 150;
-        Send(core, DesktopSettingsCore.WmSettingChange, "TextScaleFactor");
+        Send(core, DesktopSettingsCore.WmSettingChange, "WindowMetrics");
         raised.ShouldBe([DesktopSettingsChange.TextScale]);
         core.Current.Factor.ShouldBe(1.5f);
         a.Reads.ShouldBe(1);
@@ -117,10 +117,60 @@ public class DesktopSettingsTests
     {
         var (core, a, _, _, raised) = Make();
         Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet").ShouldBe(DesktopSettingsChange.None);
-        Send(core, DesktopSettingsCore.WmSettingChange, "TextScaleFactor").ShouldBe(DesktopSettingsChange.None);
+        Send(core, DesktopSettingsCore.WmSettingChange, "WindowMetrics").ShouldBe(DesktopSettingsChange.None);
         core.OnWindowMessage(DesktopSettingsCore.WmDwmColorizationColorChanged, 0, 0);
         raised.ShouldBeEmpty();
         a.Reads.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Issue16_burst_raises_text_scale_once_then_nothing()
+    {
+        var (core, _, _, t, raised) = Make();
+        t.Percent = 125;
+        void Burst()
+        {
+            const uint W = DesktopSettingsCore.WmSettingChange;
+            Send(core, W, null, 0x2A);
+            Send(core, W, "WindowsThemeElement", 0);
+            Send(core, W, "", 0x1023);
+            Send(core, W, "", 0x18);
+            Send(core, W, "WindowMetrics", 0x2A);
+            Send(core, W, "", 0xD);
+            Send(core, W, "", 0x22);
+        }
+        Burst();
+        raised.ShouldBe([DesktopSettingsChange.TextScale]);
+        core.Current.Factor.ShouldBe(1.25f);
+        Burst();
+        raised.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Spi_setnonclientmetrics_with_null_lparam_raises_text_scale()
+    {
+        var (core, _, _, t, raised) = Make();
+        t.Percent = 125;
+        Send(core, DesktopSettingsCore.WmSettingChange, null, 0x2A).ShouldBe(DesktopSettingsChange.TextScale);
+        raised.ShouldBe([DesktopSettingsChange.TextScale]);
+    }
+
+    [Fact]
+    public void Window_metrics_with_zero_wparam_raises_text_scale()
+    {
+        var (core, _, _, t, _) = Make();
+        t.Percent = 150;
+        Send(core, DesktopSettingsCore.WmSettingChange, "WindowMetrics", 0).ShouldBe(DesktopSettingsChange.TextScale);
+    }
+
+    [Fact]
+    public void Zero_lparam_with_another_wparam_reads_nothing()
+    {
+        var (core, a, m, t, raised) = Make();
+        t.Percent = 125;
+        Send(core, DesktopSettingsCore.WmSettingChange, null, 0x18).ShouldBe(DesktopSettingsChange.None);
+        raised.ShouldBeEmpty();
+        (a.Reads, m.Reads, t.Reads).ShouldBe((1, 1, 1));
     }
 
     [Fact]
@@ -165,7 +215,7 @@ public class DesktopSettingsTests
             t.Percent = 150;
             Task.WaitAll(
                 Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "ImmersiveColorSet")),
-                Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "TextScaleFactor")));
+                Task.Run(() => Send(core, DesktopSettingsCore.WmSettingChange, "WindowMetrics")));
             core.Current.Factor.ShouldBe(1.5f);
             core.Current.Ramp.ShouldNotBeNull().Light3.R.ShouldBe((byte)9);
             seen.ShouldBe((int)(DesktopSettingsChange.Accent | DesktopSettingsChange.TextScale));
