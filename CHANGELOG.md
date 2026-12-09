@@ -6,6 +6,11 @@ Release notes live here rather than beside the version number: the number is one
 
 ## 1.9
 
+- **Fix: `DesktopSettings` follows Text size via `WindowMetrics` / `SPI_SETNONCLIENTMETRICS`.** Windows never sends a
+  `TextScaleFactor` `WM_SETTINGCHANGE`, so `Changed(TextScale)` never fired. It now re-reads on lParam `WindowMetrics` or
+  wParam `SPI_SETNONCLIENTMETRICS` (0x2A) with any lParam, a null one included, which `OnWindowMessage` now lets through.
+  A test feeds the seven-message burst captured in issue #16 and expects one event. The `TextScaleFactor` case is gone.
+
 - **`DesktopTextScale`: the desktop's Text size, read once, opt-in.** `DesktopTextScale.Factor` is Windows'
   Accessibility Text size (HKCU `Software\Microsoft\Accessibility\TextScaleFactor`, 100-225 percent) as 1.0-2.25;
   `Reason` says why it is the 1.0 fallback and `LogOnce(...)` says so once. Nothing applies it: an app multiplies its
@@ -18,9 +23,8 @@ Release notes live here rather than beside the version number: the number is one
   `Accent`, `Mode`, `TextScale`, synchronously on the caller's thread, and never for a message that changed nothing.
   `DesktopAccent`, `DesktopAppearance` and `DesktopTextScale` now return the latest snapshot (no lock on read), so
   their values no longer wait for the next launch once the app feeds the seam. Handled: `WM_SETTINGCHANGE` with lParam
-  `ImmersiveColorSet` (mode and accent) or `TextScaleFactor` (Text size), and `WM_DWMCOLORIZATIONCOLORCHANGED`
-  (accent). The `TextScaleFactor` lParam string is assumed from the registry value's name: no Windows documentation names it
-  and no live capture has confirmed it, so a person must confirm it once with a real Text size change.
+  `ImmersiveColorSet` (mode and accent) or `WindowMetrics` / wParam `SPI_SETNONCLIENTMETRICS` (Text size, as
+  captured in issue #16: Windows never sends a `TextScaleFactor` string), and `WM_DWMCOLORIZATIONCOLORCHANGED` (accent).
 
 - **`DesktopSettings.StartWatching()`: an optional hidden window for apps with no message hook.** Returns a
   `DesktopSettingsWatcher` (`IDisposable`): a never-shown top-level window on its own background thread, blocking in

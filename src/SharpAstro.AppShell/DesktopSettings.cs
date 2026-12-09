@@ -42,13 +42,14 @@ internal sealed class DesktopSettingsCore
     internal const uint WmDwmColorizationColorChanged = 0x0320;
     internal const string ImmersiveColorSet = "ImmersiveColorSet";
 
-    // ASSUMED, not confirmed: the lParam Windows sends with WM_SETTINGCHANGE when Settings > Accessibility > Text size
-    // changes is taken to be the string "TextScaleFactor", the name of the registry value it writes under
-    // HKCU\Software\Microsoft\Accessibility. No Windows documentation names this string (neither the WM_SETTINGCHANGE
-    // page nor UISettings.TextScaleFactorChanged does) and no live capture has confirmed it; that needs one real Text
-    // size change by a person. If Windows sends something else, Changed(TextScale) never fires. Mode and accent both
-    // arrive as "ImmersiveColorSet"; WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) covers the accent only.
-    internal const string TextScaleFactor = "TextScaleFactor";
+    // Text size changes arrive as WM_SETTINGCHANGE with wParam SPI_SETNONCLIENTMETRICS (0x2A, lParam may be null) and
+    // with lParam "WindowMetrics"; Windows never sends "TextScaleFactor". Captured on Windows 11 Pro 26300 win-arm64,
+    // 2026-12-09 (issue #16): Text size 100->125 sends a burst of seven WM_SETTINGCHANGE, among them wParam 0x2A with a
+    // null lParam and with "WindowMetrics". The registry already reads the new value at the first message; the
+    // compare-and-swap makes the burst raise once. Mode and accent both arrive as "ImmersiveColorSet";
+    // WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) covers the accent only.
+    internal const nint SpiSetNonClientMetrics = 0x2A;
+    internal const string WindowMetrics = "WindowMetrics";
 
     private readonly IAccentSource _accent;
     private readonly IAppModeSource _mode;
@@ -86,16 +87,23 @@ internal sealed class DesktopSettingsCore
         {
             areas = DesktopSettingsChange.Accent;
         }
-        else if (msg == WmSettingChange && lParam != 0)
+        else if (msg == WmSettingChange)
         {
-            switch (Marshal.PtrToStringUni(lParam))
+            if (wParam == SpiSetNonClientMetrics)
             {
-                case ImmersiveColorSet:
-                    areas = DesktopSettingsChange.Accent | DesktopSettingsChange.Mode;
-                    break;
-                case TextScaleFactor:
-                    areas = DesktopSettingsChange.TextScale;
-                    break;
+                areas = DesktopSettingsChange.TextScale;
+            }
+            else if (lParam != 0)
+            {
+                switch (Marshal.PtrToStringUni(lParam))
+                {
+                    case ImmersiveColorSet:
+                        areas = DesktopSettingsChange.Accent | DesktopSettingsChange.Mode;
+                        break;
+                    case WindowMetrics:
+                        areas = DesktopSettingsChange.TextScale;
+                        break;
+                }
             }
         }
         if (areas == DesktopSettingsChange.None)
@@ -158,8 +166,8 @@ internal sealed class DesktopSettingsCore
 /// <c>SDL_SetWindowsMessageHook</c>, passing the MSG's message, wParam and lParam); it re-reads only the affected
 /// settings, swaps one immutable snapshot that <see cref="DesktopAccent"/>, <see cref="DesktopAppearance"/> and
 /// <see cref="DesktopTextScale"/> read, and raises <see cref="Changed"/> once, naming what changed. Handled:
-/// WM_SETTINGCHANGE (0x001A) with lParam "ImmersiveColorSet" (light/dark mode and accent) or "TextScaleFactor" (assumed)
-/// (Text size), and WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) (accent). Nothing polls; without the feed the values stay
+/// WM_SETTINGCHANGE (0x001A) with lParam "ImmersiveColorSet" (light/dark mode and accent) or "WindowMetrics" / wParam
+/// SPI_SETNONCLIENTMETRICS (Text size), and WM_DWMCOLORIZATIONCOLORCHANGED (0x0320) (accent). Nothing polls; without the feed the values stay
 /// those read at first use.
 /// </summary>
 public static class DesktopSettings
@@ -210,8 +218,8 @@ public static class DesktopSettings
     }
 
     /// <summary>
-    /// Feeds one window message. Any other message, and a WM_SETTINGCHANGE with a zero lParam, is ignored without a
-    /// read; the first WM_SETTINGCHANGE with any string still takes the first reading, as first use does.
+    /// Feeds one window message. Any other message, and a WM_SETTINGCHANGE with a zero lParam and a wParam other than
+    /// SPI_SETNONCLIENTMETRICS (0x2A, which Windows sends with a null lParam for Text size), is ignored without a read; the first WM_SETTINGCHANGE with any string still takes the first reading, as first use does.
     /// </summary>
     /// <param name="msg">The message id.</param>
     /// <param name="wParam">The message's wParam.</param>
@@ -219,7 +227,8 @@ public static class DesktopSettings
     public static void OnWindowMessage(uint msg, nint wParam, nint lParam)
     {
         if (msg != DesktopSettingsCore.WmDwmColorizationColorChanged
-            && !(msg == DesktopSettingsCore.WmSettingChange && lParam != 0))
+            && !(msg == DesktopSettingsCore.WmSettingChange
+                && (lParam != 0 || wParam == DesktopSettingsCore.SpiSetNonClientMetrics)))
         {
             return;
         }
