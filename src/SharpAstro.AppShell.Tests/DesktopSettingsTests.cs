@@ -190,6 +190,57 @@ public class DesktopSettingsTests
     }
 
     [Fact]
+    public void Spi_setnonclientmetrics_with_immersive_color_set_raises_all_three()
+    {
+        // R1.4: wParam 0x2A adds TextScale and the lParam string still adds Accent and Mode, OR-ed.
+        var (core, a, m, t, raised) = Make();
+        a.First = 9;
+        m.Value = 0;
+        t.Percent = 125;
+        Send(core, W, "ImmersiveColorSet", 0x2A)
+            .ShouldBe(DesktopSettingsChange.Accent | DesktopSettingsChange.Mode | DesktopSettingsChange.TextScale);
+        raised.ShouldBe([DesktopSettingsChange.Accent | DesktopSettingsChange.Mode | DesktopSettingsChange.TextScale]);
+        (a.Reads, m.Reads, t.Reads).ShouldBe((2, 2, 2));
+    }
+
+    // The public DesktopSettings.OnWindowMessage filter, through Feed with a fake core: the factory is the only way
+    // to the core, so a dropped message is one that never called it (and so never touched Core.Value).
+    public static TheoryData<uint, nint, string?, bool> FilterCases => new()
+    {
+        { DesktopSettingsCore.WmDwmColorizationColorChanged, 0, null, true },
+        { DesktopSettingsCore.WmSettingChange, 0, "ImmersiveColorSet", true },
+        { DesktopSettingsCore.WmSettingChange, 0, "WindowMetrics", true },
+        { DesktopSettingsCore.WmSettingChange, 0, "", true },
+        { DesktopSettingsCore.WmSettingChange, 0x2A, null, true },
+        { DesktopSettingsCore.WmSettingChange, 0x2A, "WindowMetrics", true },
+        { DesktopSettingsCore.WmSettingChange, 0, null, false },
+        { DesktopSettingsCore.WmSettingChange, 0x18, null, false },
+        { 0x0010 /* WM_CLOSE */, 0x2A, "WindowMetrics", false },
+        { 0x0000 /* WM_NULL */, 0, null, false },
+        { 0x0111 /* WM_COMMAND */, 0, "ImmersiveColorSet", false },
+    };
+
+    [Theory]
+    [MemberData(nameof(FilterCases))]
+    public void Public_filter_drops_every_other_message_before_the_core_is_touched(
+        uint msg, nint wParam, string? lParam, bool reachesCore)
+    {
+        var (core, _, _, _, _) = Make();
+        var made = 0;
+        var p = lParam is null ? 0 : Marshal.StringToHGlobalUni(lParam);
+        try
+        {
+            DesktopSettings.Feed(msg, wParam, p, () => { made++; return core; });
+            DesktopSettingsCore.MayNeedRead(msg, wParam, p).ShouldBe(reachesCore);
+        }
+        finally
+        {
+            if (p != 0) Marshal.FreeHGlobal(p);
+        }
+        made.ShouldBe(reachesCore ? 1 : 0);
+    }
+
+    [Fact]
     public void Zero_lparam_with_another_wparam_reads_nothing()
     {
         var (core, a, m, t, raised) = Make();
