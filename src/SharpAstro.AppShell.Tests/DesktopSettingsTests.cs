@@ -123,27 +123,53 @@ public class DesktopSettingsTests
         a.Reads.ShouldBe(3);
     }
 
-    [Fact]
-    public void Issue16_burst_raises_text_scale_once_then_nothing()
+    private const uint W = DesktopSettingsCore.WmSettingChange;
+
+    // Issue #16, first capture (100 -> 125): the null-lParam 0x2A first, WindowMetrics fifth.
+    private static readonly (string? LParam, nint WParam)[] Burst100To125 =
+    [
+        (null, 0x2A), ("WindowsThemeElement", 0), ("", 0x1023), ("", 0x18), ("WindowMetrics", 0x2A), ("", 0xD), ("", 0x22),
+    ];
+
+    // Issue #16, second capture (125 -> 100): another order, WindowMetrics last.
+    private static readonly (string? LParam, nint WParam)[] Burst125To100 =
+    [
+        (null, 0x2A), ("WindowsThemeElement", 0), ("", 0x1023), ("", 0x22), ("", 0xD), ("", 0x18), ("WindowMetrics", 0x2A),
+    ];
+
+    private static void ShouldRaiseTextScaleOnce((string? LParam, nint WParam)[] burst, int fromPercent, int toPercent)
     {
         var (core, _, _, t, raised) = Make();
-        t.Percent = 125;
-        void Burst()
+        if (fromPercent != t.Percent)
         {
-            const uint W = DesktopSettingsCore.WmSettingChange;
-            Send(core, W, null, 0x2A);
-            Send(core, W, "WindowsThemeElement", 0);
-            Send(core, W, "", 0x1023);
-            Send(core, W, "", 0x18);
+            t.Percent = fromPercent;
             Send(core, W, "WindowMetrics", 0x2A);
-            Send(core, W, "", 0xD);
-            Send(core, W, "", 0x22);
+            raised.Clear();
         }
-        Burst();
+        t.Percent = toPercent;
+        foreach (var (l, w) in burst) Send(core, W, l, w);
         raised.ShouldBe([DesktopSettingsChange.TextScale]);
-        core.Current.Factor.ShouldBe(1.25f);
-        Burst();
+        core.Current.Factor.ShouldBe(toPercent / 100f);
+        foreach (var (l, w) in burst) Send(core, W, l, w);
         raised.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Issue16_first_capture_100_to_125_raises_text_scale_once_then_nothing()
+        => ShouldRaiseTextScaleOnce(Burst100To125, 100, 125);
+
+    [Fact]
+    public void Issue16_second_capture_125_to_100_raises_text_scale_once_then_nothing()
+        => ShouldRaiseTextScaleOnce(Burst125To100, 125, 100);
+
+    [Fact]
+    public void Issue16_bursts_do_not_depend_on_message_order()
+    {
+        // WindowMetrics first, then the rest; and the null-lParam 0x2A message removed.
+        ShouldRaiseTextScaleOnce([.. Burst125To100.Reverse()], 125, 100);
+        ShouldRaiseTextScaleOnce([.. Burst125To100.Where(m => m.LParam is not null)], 125, 100);
+        ShouldRaiseTextScaleOnce([.. Burst100To125.Reverse()], 100, 125);
+        ShouldRaiseTextScaleOnce([.. Burst100To125.Where(m => m.LParam is not null)], 100, 125);
     }
 
     [Fact]
