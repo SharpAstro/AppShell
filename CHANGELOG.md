@@ -10,6 +10,8 @@ Release notes live here rather than beside the version number: the number is one
   `TextScaleFactor` `WM_SETTINGCHANGE`, so `Changed(TextScale)` never fired. It now re-reads on lParam `WindowMetrics` or
   wParam `SPI_SETNONCLIENTMETRICS` (0x2A) with any lParam, a null one included, which `OnWindowMessage` now lets through.
   A test feeds the seven-message burst captured in issue #16 and expects one event. The `TextScaleFactor` case is gone.
+  Live check (Windows 10.0.26300, 2026-12-09): not confirmed live: no Text size change before the deadline. A probe built
+  from this branch watched through `StartWatching()` for 4 h and logged no `Changed` event; no person changed Text size.
 
 - **`DesktopTextScale`: the desktop's Text size, read once, opt-in.** `DesktopTextScale.Factor` is Windows'
   Accessibility Text size (HKCU `Software\Microsoft\Accessibility\TextScaleFactor`, 100-225 percent) as 1.0-2.25;
