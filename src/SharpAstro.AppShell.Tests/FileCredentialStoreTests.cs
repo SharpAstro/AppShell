@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using Shouldly;
 using Xunit;
 
@@ -99,53 +98,21 @@ public sealed class FileCredentialStoreTests : IDisposable
         File.GetUnixFileMode(Directory.GetFiles(_folder).Single()).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
-    /// <summary>
-    /// Looks at the folder for as long as secrets are written to it: whatever file is there is the owner's alone, the one
-    /// that is only just made included.
-    /// </summary>
+    /// <summary>Its rights come with the call that makes it, so it has them before the store does anything else to it.</summary>
     [Fact]
-    public async Task Secret_file_is_owner_only_from_the_moment_it_exists_off_Windows()
+    public void Secret_file_is_owner_only_from_the_moment_it_exists_off_Windows()
     {
         if (OperatingSystem.IsWindows())
         {
             return;
         }
-        var ct = TestContext.Current.CancellationToken;
-        var store = Store();
+        UnixFileMode? made = null;
+        var store = new FileCredentialStore(_folder) { FileMade = file => made = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(file) };
+
         store.Set("k", "v");
-        using var written = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var modesSeen = LookAtModesUntil(written.Token);
 
-        for (var i = 0; i < 2000; i++)
-        {
-            store.Set("k", $"secret {i}");
-        }
-        await written.CancelAsync();
-
-        (await modesSeen).ShouldBe([UnixFileMode.UserRead | UnixFileMode.UserWrite]);
+        made.ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
-
-    [UnsupportedOSPlatform("windows")]
-    private Task<HashSet<UnixFileMode>> LookAtModesUntil(CancellationToken written) => Task.Run(() =>
-    {
-        var modes = new HashSet<UnixFileMode>();
-        do
-        {
-            foreach (var file in Directory.GetFiles(_folder))
-            {
-                try
-                {
-                    modes.Add(File.GetUnixFileMode(file));
-                }
-                catch (FileNotFoundException)
-                {
-                    // Renamed since it was listed.
-                }
-            }
-        }
-        while (!written.IsCancellationRequested);
-        return modes;
-    }, CancellationToken.None);
 
     [Fact]
     public void Folder_that_it_makes_is_owner_only_off_Windows()
