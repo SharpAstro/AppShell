@@ -14,8 +14,8 @@ namespace SharpAstro.AppShell;
 /// <para>
 /// It lives here, taking the folder path rather than an app-specific environment object, so that TianWen
 /// and the Drawboard viewer share one non-Windows fallback: the folder and a safe file name are all it needs.
-/// The folder is created on first write, for the owner alone too (<c>0700</c>). One that is there already
-/// is the app's, and keeps the rights it has.
+/// The folder is created on first write, for the owner alone too (<c>0700</c>); folders above it that are
+/// missing get the usual rights. One that is there already is the app's, and keeps the rights it has.
 /// </para>
 /// </summary>
 public sealed class FileCredentialStore : ICredentialStore
@@ -29,6 +29,9 @@ public sealed class FileCredentialStore : ICredentialStore
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         this.folder = folder;
     }
+
+    /// <summary>Called with a secret's file once it is made and before anything else is done to it, for a test to look at it then.</summary>
+    internal Action<string>? FileMade { get; init; }
 
     private readonly Lock _gate = new(); // serializes Get/Set against the per-key secret file; Set's write-to-temp-then-rename must not interleave with a concurrent read of the same key
 
@@ -82,6 +85,7 @@ public sealed class FileCredentialStore : ICredentialStore
             {
                 using (var stream = CreateForOwner(tmp))
                 {
+                    FileMade?.Invoke(tmp);
                     // Changes nothing, but a file system that keeps no such rights says so here, before
                     // the secret is in the file.
                     RestrictToOwner(tmp);
