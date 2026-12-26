@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Shouldly;
 using Xunit;
 
@@ -96,5 +97,78 @@ public sealed class FileCredentialStoreTests : IDisposable
         }
         Store().Set("k", "v");
         File.GetUnixFileMode(Directory.GetFiles(_folder).Single()).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    /// <summary>
+    /// Looks at the folder for as long as secrets are written to it: whatever file is there is the owner's alone, the one
+    /// that is only just made included.
+    /// </summary>
+    [Fact]
+    public async Task Secret_file_is_owner_only_from_the_moment_it_exists_off_Windows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var ct = TestContext.Current.CancellationToken;
+        var store = Store();
+        store.Set("k", "v");
+        using var written = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var modesSeen = LookAtModesUntil(written.Token);
+
+        for (var i = 0; i < 2000; i++)
+        {
+            store.Set("k", $"secret {i}");
+        }
+        await written.CancelAsync();
+
+        (await modesSeen).ShouldBe([UnixFileMode.UserRead | UnixFileMode.UserWrite]);
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private Task<HashSet<UnixFileMode>> LookAtModesUntil(CancellationToken written) => Task.Run(() =>
+    {
+        var modes = new HashSet<UnixFileMode>();
+        do
+        {
+            foreach (var file in Directory.GetFiles(_folder))
+            {
+                try
+                {
+                    modes.Add(File.GetUnixFileMode(file));
+                }
+                catch (FileNotFoundException)
+                {
+                    // Renamed since it was listed.
+                }
+            }
+        }
+        while (!written.IsCancellationRequested);
+        return modes;
+    }, CancellationToken.None);
+
+    [Fact]
+    public void Folder_that_it_makes_is_owner_only_off_Windows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        Store().Set("k", "v");
+        File.GetUnixFileMode(_folder).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>It may be the app's own folder, with more in it than secrets.</summary>
+    [Fact]
+    public void Folder_that_is_there_already_keeps_its_rights_off_Windows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        const UnixFileMode Rights = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        Directory.CreateDirectory(_folder, Rights);
+        Store().Set("k", "v");
+        File.GetUnixFileMode(_folder).ShouldBe(Rights);
     }
 }

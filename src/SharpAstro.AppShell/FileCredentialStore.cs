@@ -8,13 +8,14 @@ namespace SharpAstro.AppShell;
 
 /// <summary>
 /// <see cref="ICredentialStore"/> fallback for platforms with no OS vault backend: one file per secret
-/// under a folder the app chooses, restricted to the owner (<c>0600</c>) where the OS supports it. This
-/// is the same protection level an app's settings JSON already has; a libsecret / macOS-Keychain backend
-/// can drop in later behind the same interface. Windows apps prefer <see cref="WindowsCredentialStore"/>.
+/// under a folder the app chooses, the owner's alone (<c>0600</c>) from the moment it exists where the OS
+/// supports it. This is the same protection level an app's settings JSON already has; a libsecret / macOS-Keychain
+/// backend can drop in later behind the same interface. Windows apps prefer <see cref="WindowsCredentialStore"/>.
 /// <para>
 /// It lives here, taking the folder path rather than an app-specific environment object, so that TianWen
 /// and the Drawboard viewer share one non-Windows fallback: the folder and a safe file name are all it needs.
-/// The folder is created on first write.
+/// The folder is created on first write, for the owner alone too (<c>0700</c>). One that is there already
+/// is the app's, and keeps the rights it has.
 /// </para>
 /// </summary>
 public sealed class FileCredentialStore : ICredentialStore
@@ -63,17 +64,26 @@ public sealed class FileCredentialStore : ICredentialStore
                 return;
             }
 
-            Directory.CreateDirectory(folder);
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(folder);
+            }
+            else
+            {
+                Directory.CreateDirectory(folder, OwnerFolder);
+            }
 
-            // Write to a temp file (restricted before it carries the secret) then rename, so a
+            // Write to a temp file (the owner's alone in the call that makes it) then rename, so a
             // reader never sees a half-written or world-readable secret file. The temp name is
             // this write's own: the lock above covers this process only, and a GUI and a server
             // can both store a secret (a fixed name had the second writer fail on the first's).
             var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
             try
             {
-                using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var stream = CreateForOwner(tmp))
                 {
+                    // Changes nothing, but a file system that keeps no such rights says so here, before
+                    // the secret is in the file.
                     RestrictToOwner(tmp);
                     var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(value);
                     stream.Write(bytes, 0, bytes.Length);
@@ -104,11 +114,24 @@ public sealed class FileCredentialStore : ICredentialStore
         return new string([.. name.Select(c => invalids.Contains(c) ? ReplacementChar : c)]);
     }
 
+    private const UnixFileMode OwnerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode OwnerFolder = OwnerFile | UnixFileMode.UserExecute;
+
+    private static FileStream CreateForOwner(string file)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = OwnerFile;
+        }
+        return new FileStream(file, options);
+    }
+
     private static void RestrictToOwner(string file)
     {
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.SetUnixFileMode(file, OwnerFile);
         }
     }
 }

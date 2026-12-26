@@ -6,6 +6,10 @@ Release notes live here rather than beside the version number: the number is one
 
 ## 1.9
 
+- **Fix: `FileCredentialStore` makes a secret's file, and its folder, with the owner's rights alone.** Off Windows the mode
+  is part of the call that creates the file (`0600`) and of the one that creates the folder (`0700`). A folder that is there
+  already keeps its rights, and secrets stored before read as they did. Nothing changes on Windows.
+
 - **Fix: `DesktopSettings` follows Text size via `WindowMetrics` / `SPI_SETNONCLIENTMETRICS`.** Windows never sends a
   `TextScaleFactor` `WM_SETTINGCHANGE`, so `Changed(TextScale)` never fired. It now re-reads on lParam `WindowMetrics` or
   wParam `SPI_SETNONCLIENTMETRICS` (0x2A) with any lParam, a null one included, which `OnWindowMessage` now lets through.

@@ -299,8 +299,9 @@ Handled: `WM_SETTINGCHANGE` with lParam `ImmersiveColorSet` (mode and accent) or
 
 `ICredentialStore` (`Get`, `Set`, `null` removes) holds small secrets such as API keys outside an app's settings
 files. `WindowsCredentialStore(prefix)` uses the Windows Credential Manager (entry name `<prefix>/<key>`).
-`FileCredentialStore(folder)` is the fallback elsewhere: one owner-only (`0600`) file per secret in the folder you
-pass, so every app shares one non-Windows implementation. Windows apps prefer `WindowsCredentialStore`.
+`FileCredentialStore(folder)` is the fallback elsewhere: one file per secret in the folder you pass, the owner's alone
+(`0600`) from the moment it exists, so every app shares one non-Windows implementation. A folder it has to make is the
+owner's alone as well (`0700`); one that is there keeps its rights. Windows apps prefer `WindowsCredentialStore`.
 
 ```csharp
 ICredentialStore store = OperatingSystem.IsWindows()
